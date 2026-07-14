@@ -1,0 +1,78 @@
+#ifndef APP_TYPES_H
+#define APP_TYPES_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef enum {
+    APP_OK = 0,
+    APP_EINVAL,
+    APP_EBUSY,
+    APP_ETIMEOUT,
+    APP_EIO,
+    APP_ECRC,
+    APP_ENOTREADY,
+    APP_EOVERFLOW,
+    APP_ESTATE,
+    APP_ESAFETY
+} app_status_t;
+
+typedef enum {
+    HEAD_CUN = 0,
+    HEAD_GUAN = 1,
+    HEAD_CHI = 2,
+    HEAD_COUNT = 3
+} head_id_t;
+
+enum {
+    APP_SAMPLE_PRESSURE_VALID = (1U << 0),
+    APP_SAMPLE_PPG_VALID      = (1U << 1),
+    APP_SAMPLE_PPG_OVERFLOW   = (1U << 2),
+    APP_SAMPLE_SENSOR_ERROR   = (1U << 3),
+    APP_SAMPLE_ARTIFACT       = (1U << 4)
+};
+
+enum {
+    APP_FRAME_DEADLINE_MISS = (1U << 0),
+    APP_FRAME_IMU_VALID     = (1U << 1),
+    APP_FRAME_QUEUE_DROP    = (1U << 2)
+};
+
+typedef struct {
+    uint32_t pressure_raw;
+    int32_t pressure_pa;
+    int32_t temperature_centi_c;
+    uint16_t ppg_red_raw;
+    uint16_t ppg_ir_raw;
+    uint32_t ppg_sequence;
+    int32_t pressure_offset_us;
+    int32_t ppg_offset_us;
+    uint16_t quality_flags;
+} head_sample_t;
+
+typedef struct {
+    int16_t ax;
+    int16_t ay;
+    int16_t az;
+    int16_t gx;
+    int16_t gy;
+    int16_t gz;
+    int16_t temperature_raw;
+    int32_t offset_us;
+    uint16_t flags;
+} imu_sample_t;
+
+typedef struct {
+    uint64_t timestamp_us;
+    uint32_t sequence;
+    head_sample_t head[HEAD_COUNT];
+    imu_sample_t imu;
+    int32_t theta_steps[HEAD_COUNT];
+    uint32_t system_state;
+    uint32_t fault_bits;
+    uint16_t sqi[HEAD_COUNT];
+    uint16_t frame_flags;
+} acquisition_frame_t;
+
+#endif
