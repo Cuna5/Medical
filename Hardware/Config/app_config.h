@@ -4,7 +4,7 @@
 #include "app_types.h"
 
 #define APP_CONFIG_MAGIC        UINT32_C(0x4D454431)
-#define APP_CONFIG_VERSION      UINT16_C(0x0100)
+#define APP_CONFIG_VERSION      UINT16_C(0x0101)
 #define APP_ACQUISITION_HZ      UINT32_C(200)
 #define APP_IMU_HZ              UINT32_C(100)
 #define APP_UART_DECIMATION     UINT32_C(10)
@@ -26,11 +26,22 @@ typedef struct {
 } app_axis_config_t;
 
 typedef struct {
+    bool parameters_valid;
+    uint16_t adc_reference_mv;
+    uint32_t divider_top_ohm;
+    uint32_t divider_bottom_ohm;
+    uint16_t low_voltage_mv;
+    uint16_t undervoltage_mv;
+    uint16_t hysteresis_mv;
+} app_battery_config_t;
+
+typedef struct {
     uint32_t magic;
     uint16_t version;
     uint16_t length;
     app_head_config_t head[HEAD_COUNT];
     app_axis_config_t axis[HEAD_COUNT];
+    app_battery_config_t battery;
     uint32_t imu_accel_artifact_threshold_raw;
     uint32_t imu_gyro_artifact_threshold_raw;
     uint16_t crc16;

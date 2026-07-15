@@ -2,14 +2,31 @@
 
 #include <string.h>
 
+#include "adc.h"
 #include "i2c.h"
 #include "iwdg.h"
 #include "main.h"
+#include "quadspi.h"
 #include "spi.h"
 #include "tim.h"
 #include "usart.h"
 
 #define BSP_SPI_TRANSFER_MAX 32U
+
+/* PG5 is configured as the middle-axis enable output but currently has no
+ * CubeMX label. Prefer the generated label automatically once it is restored. */
+#if defined(GUAN_ENA_GPIO_Port) && defined(GUAN_ENA_Pin)
+#define BSP_GUAN_ENA_GPIO_Port GUAN_ENA_GPIO_Port
+#define BSP_GUAN_ENA_Pin       GUAN_ENA_Pin
+#else
+#define BSP_GUAN_ENA_GPIO_Port GPIOG
+#define BSP_GUAN_ENA_Pin       GPIO_PIN_5
+#endif
+
+typedef struct {
+    QSPI_HandleTypeDef *handle;
+    size_t pending_length;
+} bsp_qspi_context_t;
 
 typedef struct {
     TIM_HandleTypeDef *timer;
@@ -23,6 +40,7 @@ typedef struct {
 static volatile bool imu_interrupt_pending;
 static uint32_t time_last_counter;
 static uint64_t time_high_word;
+static bsp_qspi_context_t qspi_context = {&hqspi, 0U};
 
 static app_status_t status_from_hal(HAL_StatusTypeDef status)
 {
@@ -136,10 +154,208 @@ static const app_spi_device_t imu_device = {
     imu_write_reg, imu_read_regs, bsp_delay_ms
 };
 
+static uint32_t qspi_instruction_mode(app_qspi_lines_t lines)
+{
+    switch (lines) {
+    case APP_QSPI_LINES_NONE: return QSPI_INSTRUCTION_NONE;
+    case APP_QSPI_LINES_1:    return QSPI_INSTRUCTION_1_LINE;
+    case APP_QSPI_LINES_2:    return QSPI_INSTRUCTION_2_LINES;
+    case APP_QSPI_LINES_4:    return QSPI_INSTRUCTION_4_LINES;
+    default:                  return UINT32_MAX;
+    }
+}
+
+static uint32_t qspi_address_mode(app_qspi_lines_t lines)
+{
+    switch (lines) {
+    case APP_QSPI_LINES_NONE: return QSPI_ADDRESS_NONE;
+    case APP_QSPI_LINES_1:    return QSPI_ADDRESS_1_LINE;
+    case APP_QSPI_LINES_2:    return QSPI_ADDRESS_2_LINES;
+    case APP_QSPI_LINES_4:    return QSPI_ADDRESS_4_LINES;
+    default:                  return UINT32_MAX;
+    }
+}
+
+static uint32_t qspi_data_mode(app_qspi_lines_t lines)
+{
+    switch (lines) {
+    case APP_QSPI_LINES_NONE: return QSPI_DATA_NONE;
+    case APP_QSPI_LINES_1:    return QSPI_DATA_1_LINE;
+    case APP_QSPI_LINES_2:    return QSPI_DATA_2_LINES;
+    case APP_QSPI_LINES_4:    return QSPI_DATA_4_LINES;
+    default:                  return UINT32_MAX;
+    }
+}
+
+static app_status_t qspi_command(void *context, const app_qspi_command_t *command,
+                                 uint32_t timeout_ms)
+{
+    bsp_qspi_context_t *binding = (bsp_qspi_context_t *)context;
+    QSPI_CommandTypeDef hal_command = {0};
+    uint32_t instruction_mode;
+    uint32_t address_mode;
+    uint32_t data_mode;
+    HAL_StatusTypeDef status;
+
+    if ((binding == NULL) || (binding->handle == NULL) || (command == NULL)) {
+        return APP_EINVAL;
+    }
+#if SIZE_MAX > UINT32_MAX
+    if (command->data_length > UINT32_MAX) {
+        return APP_EINVAL;
+    }
+#endif
+    instruction_mode = qspi_instruction_mode(command->instruction_lines);
+    address_mode = qspi_address_mode(command->address_lines);
+    data_mode = qspi_data_mode(command->data_lines);
+    if ((instruction_mode == UINT32_MAX) || (address_mode == UINT32_MAX) ||
+        (data_mode == UINT32_MAX) || (command->instruction_lines == APP_QSPI_LINES_NONE) ||
+        ((command->address_lines != APP_QSPI_LINES_NONE) &&
+         (command->address_bits != 24U)) ||
+        ((command->data_lines == APP_QSPI_LINES_NONE) !=
+         (command->data_length == 0U))) {
+        return APP_EINVAL;
+    }
+
+    hal_command.Instruction = command->instruction;
+    hal_command.Address = command->address;
+    hal_command.AlternateBytes = 0U;
+    hal_command.AddressSize = QSPI_ADDRESS_24_BITS;
+    hal_command.AlternateBytesSize = QSPI_ALTERNATE_BYTES_8_BITS;
+    hal_command.DummyCycles = command->dummy_cycles;
+    hal_command.InstructionMode = instruction_mode;
+    hal_command.AddressMode = address_mode;
+    hal_command.AlternateByteMode = QSPI_ALTERNATE_BYTES_NONE;
+    hal_command.DataMode = data_mode;
+    hal_command.NbData = (uint32_t)command->data_length;
+    hal_command.DdrMode = QSPI_DDR_MODE_DISABLE;
+    hal_command.DdrHoldHalfCycle = QSPI_DDR_HHC_ANALOG_DELAY;
+    hal_command.SIOOMode = QSPI_SIOO_INST_EVERY_CMD;
+
+    binding->pending_length = 0U;
+    status = HAL_QSPI_Command(binding->handle, &hal_command, timeout_ms);
+    if (status != HAL_OK) return status_from_hal(status);
+    binding->pending_length = command->data_length;
+    return APP_OK;
+}
+
+static app_status_t qspi_transmit(void *context, const uint8_t *data, size_t length,
+                                  uint32_t timeout_ms)
+{
+    bsp_qspi_context_t *binding = (bsp_qspi_context_t *)context;
+    HAL_StatusTypeDef status;
+
+    if ((binding == NULL) || (binding->handle == NULL) || (data == NULL) ||
+        (length == 0U) ||
+        (length != binding->pending_length)) {
+        return APP_EINVAL;
+    }
+    status = HAL_QSPI_Transmit(binding->handle, (uint8_t *)data, timeout_ms);
+    binding->pending_length = 0U;
+    return status_from_hal(status);
+}
+
+static app_status_t qspi_receive(void *context, uint8_t *data, size_t length,
+                                 uint32_t timeout_ms)
+{
+    bsp_qspi_context_t *binding = (bsp_qspi_context_t *)context;
+    HAL_StatusTypeDef status;
+
+    if ((binding == NULL) || (binding->handle == NULL) || (data == NULL) ||
+        (length == 0U) ||
+        (length != binding->pending_length)) {
+        return APP_EINVAL;
+    }
+    status = HAL_QSPI_Receive(binding->handle, data, timeout_ms);
+    binding->pending_length = 0U;
+    return status_from_hal(status);
+}
+
+static uint32_t bsp_tick_ms(void)
+{
+    return HAL_GetTick();
+}
+
+static const app_qspi_bus_t w25q64_bus = {
+    &qspi_context, qspi_command, qspi_transmit, qspi_receive,
+    bsp_delay_ms, bsp_tick_ms
+};
+
+static app_status_t battery_adc_calibrate(void *context)
+{
+    ADC_HandleTypeDef *adc = (ADC_HandleTypeDef *)context;
+
+    if (adc == NULL) {
+        return APP_EINVAL;
+    }
+    if ((adc->Instance != ADC3) ||
+        (adc->Init.Resolution != ADC_RESOLUTION_16B) ||
+        (adc->Init.ClockPrescaler != ADC_CLOCK_ASYNC_DIV4)) {
+        return APP_ESTATE;
+    }
+    return status_from_hal(HAL_ADCEx_Calibration_Start(adc,
+                                                        ADC_CALIB_OFFSET_LINEARITY,
+                                                        ADC_SINGLE_ENDED));
+}
+
+static app_status_t battery_adc_start(void *context)
+{
+    ADC_HandleTypeDef *adc = (ADC_HandleTypeDef *)context;
+
+    if (adc == NULL) {
+        return APP_EINVAL;
+    }
+    if ((adc->Instance != ADC3) ||
+        (adc->Init.Resolution != ADC_RESOLUTION_16B) ||
+        (adc->Init.ClockPrescaler != ADC_CLOCK_ASYNC_DIV4)) {
+        return APP_ESTATE;
+    }
+    return status_from_hal(HAL_ADC_Start(adc));
+}
+
+static app_status_t battery_adc_read_ready(void *context, uint32_t *raw)
+{
+    HAL_StatusTypeDef status;
+
+    if ((context == NULL) || (raw == NULL)) {
+        return APP_EINVAL;
+    }
+    if (!__HAL_ADC_GET_FLAG((ADC_HandleTypeDef *)context, ADC_FLAG_EOC)) {
+        return APP_EBUSY;
+    }
+    status = HAL_ADC_PollForConversion((ADC_HandleTypeDef *)context, 0U);
+    if (status == HAL_TIMEOUT) {
+        return APP_EBUSY;
+    }
+    if (status != HAL_OK) {
+        return status_from_hal(status);
+    }
+    *raw = HAL_ADC_GetValue((ADC_HandleTypeDef *)context);
+    return APP_OK;
+}
+
+static void battery_adc_stop(void *context)
+{
+    if (context != NULL) {
+        (void)HAL_ADC_Stop((ADC_HandleTypeDef *)context);
+    }
+}
+
+static uint32_t battery_adc_tick_ms(void *context)
+{
+    (void)context;
+    return HAL_GetTick();
+}
+
+static const app_adc_channel_t battery_adc = {
+    &hadc3, battery_adc_calibrate, battery_adc_start,
+    battery_adc_read_ready, battery_adc_stop, battery_adc_tick_ms
+};
+
 static const bsp_axis_binding_t axis_binding[HEAD_COUNT] = {
     {&htim3, TIM_CHANNEL_1, CUN_ENA_GPIO_Port, CUN_ENA_Pin,
      CUN_DIR_GPIO_Port, CUN_DIR_Pin},
-    {&htim1, TIM_CHANNEL_1, GUAN_ENA_GPIO_Port, GUAN_ENA_Pin,
+    {&htim1, TIM_CHANNEL_1, BSP_GUAN_ENA_GPIO_Port, BSP_GUAN_ENA_Pin,
      GUAN_DIR_GPIO_Port, GUAN_DIR_Pin},
     {&htim4, TIM_CHANNEL_1, CHI_ENA_GPIO_Port, CHI_ENA_Pin,
      CHI_DIR_GPIO_Port, CHI_DIR_Pin}
@@ -162,6 +378,16 @@ const app_i2c_bus_t *bsp_head_i2c(head_id_t head)
 const app_spi_device_t *bsp_imu_spi(void)
 {
     return &imu_device;
+}
+
+const app_qspi_bus_t *bsp_w25q64_qspi(void)
+{
+    return &w25q64_bus;
+}
+
+const app_adc_channel_t *bsp_battery_adc(void)
+{
+    return &battery_adc;
 }
 
 app_status_t bsp_runtime_start(void)
