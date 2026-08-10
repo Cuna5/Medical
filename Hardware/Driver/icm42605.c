@@ -19,7 +19,7 @@ static int16_t read_be_i16(const uint8_t *data)
 
 app_status_t icm42605_init(icm42605_t *device, const app_spi_device_t *spi)
 {
-    uint8_t who_am_i;
+    uint8_t who_am_i = 0U;
     app_status_t status;
 
     if ((device == NULL) || (spi == NULL) || (spi->read_regs == NULL) ||
@@ -28,13 +28,19 @@ app_status_t icm42605_init(icm42605_t *device, const app_spi_device_t *spi)
     }
     (void)memset(device, 0, sizeof(*device));
     device->spi = spi;
+    device->init_status = APP_ENOTREADY;
 
     status = spi->read_regs(REG_WHO_AM_I, &who_am_i, 1U, IO_TIMEOUT_MS);
+    if (status == APP_OK) {
+        device->who_am_i = who_am_i;
+    }
     if ((status != APP_OK) || (who_am_i != WHO_AM_I_VALUE)) {
-        return (status == APP_OK) ? APP_EIO : status;
+        device->init_status = (status == APP_OK) ? APP_EIO : status;
+        return device->init_status;
     }
     status = spi->write_reg(REG_DEVICE_CONFIG, SOFT_RESET, IO_TIMEOUT_MS);
     if (status != APP_OK) {
+        device->init_status = status;
         return status;
     }
     spi->delay_ms(2U);
@@ -45,10 +51,12 @@ app_status_t icm42605_init(icm42605_t *device, const app_spi_device_t *spi)
     /* Low-noise gyro and accelerometer modes. */
     if (status == APP_OK) status = spi->write_reg(REG_PWR_MGMT0, 0x0FU, IO_TIMEOUT_MS);
     if (status != APP_OK) {
+        device->init_status = status;
         return status;
     }
     spi->delay_ms(1U);
     device->initialized = true;
+    device->init_status = APP_OK;
     return APP_OK;
 }
 

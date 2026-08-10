@@ -3,7 +3,7 @@
 #include <string.h>
 
 #include "battery_adc.h"
-#include "w25q64.h"
+#include "w25q32.h"
 
 typedef struct {
     app_status_t calibrate_status;
@@ -221,7 +221,7 @@ typedef struct {
     uint8_t jedec[3];
     uint8_t read_payload[32];
     size_t read_payload_length;
-    uint8_t transmitted[W25Q64_PAGE_SIZE];
+    uint8_t transmitted[W25Q32_PAGE_SIZE];
     size_t transmitted_length;
     app_qspi_command_t last_command;
     uint8_t pending_instruction;
@@ -367,17 +367,17 @@ static void init_qspi_mock(qspi_mock_t *mock)
     (void)memset(mock, 0, sizeof(*mock));
     mock->jedec[0] = 0xEFU;
     mock->jedec[1] = 0x40U;
-    mock->jedec[2] = 0x17U;
+    mock->jedec[2] = 0x16U;
     mock->status_write_busy_reads = 1;
     mock->program_busy_reads = 1;
     mock->erase_busy_reads = 1;
 }
 
-static void test_w25q64_init_jedec_qe_and_quad_read(void)
+static void test_w25q32_init_jedec_qe_and_quad_read(void)
 {
     qspi_mock_t mock;
     app_qspi_bus_t bus;
-    w25q64_t flash;
+    w25q32_t flash;
     uint32_t jedec_id = 0U;
     uint8_t data[4];
     size_t index;
@@ -385,28 +385,29 @@ static void test_w25q64_init_jedec_qe_and_quad_read(void)
     init_qspi_mock(&mock);
     mock.status_2 = 0x40U;
     bus = make_qspi_bus(&mock);
-    assert(w25q64_init(&flash, &bus) == APP_OK);
-    assert(flash.state == W25Q64_READY);
-    assert(flash.jedec_id == W25Q64_JEDEC_ID_4017);
-    assert(w25q64_jedec_id_supported(W25Q64_JEDEC_ID_4017));
-    assert(w25q64_jedec_id_supported(W25Q64_JEDEC_ID_7017));
-    assert(!w25q64_jedec_id_supported(UINT32_C(0x00EF4016)));
+    assert(w25q32_init(&flash, &bus) == APP_OK);
+    assert(flash.state == W25Q32_READY);
+    assert(flash.jedec_id == W25Q32_JEDEC_ID_4016);
+    assert(w25q32_jedec_id_supported(W25Q32_JEDEC_ID_4016));
+    assert(w25q32_jedec_id_supported(W25Q32_JEDEC_ID_7016));
+    assert(!w25q32_jedec_id_supported(UINT32_C(0x00EF4015)));
+    assert(!w25q32_jedec_id_supported(UINT32_C(0x00C84016)));
     assert(mock.status_2 == (uint8_t)(0x40U | STATUS_2_QUAD_ENABLE));
     assert(mock.command_count[CMD_ENABLE_RESET] == 1U);
     assert(mock.command_count[CMD_RESET_DEVICE] == 1U);
     assert(mock.command_count[CMD_WRITE_STATUS_2] == 1U);
     assert(mock.delay_calls >= 2U);
 
-    assert(w25q64_read_jedec_id(&flash, &jedec_id) == APP_OK);
-    assert(jedec_id == W25Q64_JEDEC_ID_4017);
-    assert(w25q64_read(&flash, 0U, data, W25Q64_MAX_READ_SIZE + 1U) ==
+    assert(w25q32_read_jedec_id(&flash, &jedec_id) == APP_OK);
+    assert(jedec_id == W25Q32_JEDEC_ID_4016);
+    assert(w25q32_read(&flash, 0U, data, W25Q32_MAX_READ_SIZE + 1U) ==
            APP_EINVAL);
 
     mock.read_payload_length = sizeof(data);
     for (index = 0U; index < sizeof(data); ++index) {
         mock.read_payload[index] = (uint8_t)(0xA0U + index);
     }
-    assert(w25q64_read(&flash, 0x00123456U, data, sizeof(data)) == APP_OK);
+    assert(w25q32_read(&flash, 0x00123456U, data, sizeof(data)) == APP_OK);
     assert(mock.last_command.instruction == CMD_QUAD_READ);
     assert(mock.last_command.instruction_lines == APP_QSPI_LINES_1);
     assert(mock.last_command.address == 0x00123456U);
@@ -417,76 +418,145 @@ static void test_w25q64_init_jedec_qe_and_quad_read(void)
     assert(memcmp(data, mock.read_payload, sizeof(data)) == 0);
 }
 
-static void test_w25q64_alternate_jedec_id(void)
+static void test_w25q32_alternate_jedec_id(void)
 {
     qspi_mock_t mock;
     app_qspi_bus_t bus;
-    w25q64_t flash;
+    w25q32_t flash;
 
     init_qspi_mock(&mock);
     mock.jedec[1] = 0x70U;
     mock.status_2 = STATUS_2_QUAD_ENABLE;
     bus = make_qspi_bus(&mock);
-    assert(w25q64_init(&flash, &bus) == APP_OK);
-    assert(flash.jedec_id == W25Q64_JEDEC_ID_7017);
+    assert(w25q32_init(&flash, &bus) == APP_OK);
+    assert(flash.jedec_id == W25Q32_JEDEC_ID_7016);
 }
 
-static void test_w25q64_program_erase_boundaries_and_poll(void)
+static void test_w25q32_rejects_unexpected_ids(void)
+{
+    qspi_mock_t mock;
+    app_qspi_bus_t bus;
+    w25q32_t flash;
+
+    init_qspi_mock(&mock);
+    mock.jedec[2] = 0x15U;
+    mock.status_2 = STATUS_2_QUAD_ENABLE;
+    bus = make_qspi_bus(&mock);
+    assert(w25q32_init(&flash, &bus) == APP_EIO);
+    assert(flash.state == W25Q32_ERROR);
+
+    init_qspi_mock(&mock);
+    mock.jedec[0] = 0xC8U;
+    mock.status_2 = STATUS_2_QUAD_ENABLE;
+    bus = make_qspi_bus(&mock);
+    assert(w25q32_init(&flash, &bus) == APP_EIO);
+    assert(flash.state == W25Q32_ERROR);
+}
+
+static void test_w25q32_capacity_boundaries(void)
+{
+    qspi_mock_t mock;
+    app_qspi_bus_t bus;
+    w25q32_t flash;
+    uint8_t read_data[2] = {0U};
+    uint8_t page[W25Q32_PAGE_SIZE];
+
+    init_qspi_mock(&mock);
+    mock.status_2 = STATUS_2_QUAD_ENABLE;
+    bus = make_qspi_bus(&mock);
+    assert(w25q32_init(&flash, &bus) == APP_OK);
+
+    mock.read_payload[0] = 0xA5U;
+    mock.read_payload_length = 1U;
+    assert(w25q32_read(&flash, W25Q32_CAPACITY_BYTES - 1U,
+                       read_data, 1U) == APP_OK);
+    assert(read_data[0] == 0xA5U);
+    assert(w25q32_read(&flash, W25Q32_CAPACITY_BYTES - 1U,
+                       read_data, 2U) == APP_EOVERFLOW);
+    assert(w25q32_read(&flash, W25Q32_CAPACITY_BYTES,
+                       read_data, 1U) == APP_EOVERFLOW);
+
+    (void)memset(page, 0x5AU, sizeof(page));
+    assert(w25q32_start_page_program(
+               &flash, W25Q32_CAPACITY_BYTES - W25Q32_PAGE_SIZE,
+               page, sizeof(page)) == APP_OK);
+    assert(mock.last_command.address ==
+           W25Q32_CAPACITY_BYTES - W25Q32_PAGE_SIZE);
+    assert(w25q32_poll(&flash) == APP_EBUSY);
+    assert(w25q32_poll(&flash) == APP_OK);
+    assert(w25q32_start_page_program(
+               &flash, W25Q32_CAPACITY_BYTES - 1U,
+               page, 2U) == APP_EOVERFLOW);
+    assert(w25q32_start_page_program(
+               &flash, W25Q32_CAPACITY_BYTES,
+               page, 1U) == APP_EOVERFLOW);
+
+    assert(w25q32_start_sector_erase(
+               &flash, W25Q32_CAPACITY_BYTES - W25Q32_SECTOR_SIZE) == APP_OK);
+    assert(mock.last_command.address ==
+           W25Q32_CAPACITY_BYTES - W25Q32_SECTOR_SIZE);
+    assert(w25q32_poll(&flash) == APP_EBUSY);
+    assert(w25q32_poll(&flash) == APP_OK);
+    assert(w25q32_start_sector_erase(
+               &flash, W25Q32_CAPACITY_BYTES) == APP_EINVAL);
+}
+
+static void test_w25q32_program_erase_boundaries_and_poll(void)
 {
     static const uint8_t program_data[] = {0x11U, 0x22U, 0x33U, 0x44U};
     qspi_mock_t mock;
     app_qspi_bus_t bus;
-    w25q64_t flash;
+    w25q32_t flash;
     uint32_t write_enable_count;
 
     init_qspi_mock(&mock);
     mock.status_2 = STATUS_2_QUAD_ENABLE;
     bus = make_qspi_bus(&mock);
-    assert(w25q64_init(&flash, &bus) == APP_OK);
+    assert(w25q32_init(&flash, &bus) == APP_OK);
 
     write_enable_count = mock.command_count[CMD_WRITE_ENABLE];
-    assert(w25q64_start_page_program(&flash, W25Q64_PAGE_SIZE - 1U,
+    assert(w25q32_start_page_program(&flash, W25Q32_PAGE_SIZE - 1U,
                                      program_data, 2U) == APP_EOVERFLOW);
     assert(mock.command_count[CMD_WRITE_ENABLE] == write_enable_count);
 
-    assert(w25q64_start_page_program(&flash, 0x00000200U,
+    assert(w25q32_start_page_program(&flash, 0x00000200U,
                                      program_data, sizeof(program_data)) == APP_OK);
-    assert(flash.state == W25Q64_PROGRAMMING);
+    assert(flash.state == W25Q32_PROGRAMMING);
     assert(mock.last_command.instruction == CMD_QUAD_PAGE_PROGRAM);
     assert(mock.last_command.address == 0x00000200U);
     assert(mock.last_command.data_lines == APP_QSPI_LINES_4);
     assert(mock.transmitted_length == sizeof(program_data));
     assert(memcmp(mock.transmitted, program_data, sizeof(program_data)) == 0);
-    assert(w25q64_poll(&flash) == APP_EBUSY);
-    assert(w25q64_poll(&flash) == APP_OK);
-    assert(flash.state == W25Q64_READY);
+    assert(w25q32_poll(&flash) == APP_EBUSY);
+    assert(w25q32_poll(&flash) == APP_OK);
+    assert(flash.state == W25Q32_READY);
 
     write_enable_count = mock.command_count[CMD_WRITE_ENABLE];
-    assert(w25q64_start_sector_erase(&flash, 1U) == APP_EINVAL);
+    assert(w25q32_start_sector_erase(&flash, 1U) == APP_EINVAL);
     assert(mock.command_count[CMD_WRITE_ENABLE] == write_enable_count);
-    assert(w25q64_start_sector_erase(&flash, W25Q64_SECTOR_SIZE) == APP_OK);
+    assert(w25q32_start_sector_erase(&flash, W25Q32_SECTOR_SIZE) == APP_OK);
     assert(mock.last_command.instruction == CMD_SECTOR_ERASE);
-    assert(mock.last_command.address == W25Q64_SECTOR_SIZE);
-    assert(w25q64_poll(&flash) == APP_EBUSY);
-    assert(w25q64_poll(&flash) == APP_OK);
-    assert(flash.state == W25Q64_READY);
+    assert(mock.last_command.address == W25Q32_SECTOR_SIZE);
+    assert(w25q32_poll(&flash) == APP_EBUSY);
+    assert(w25q32_poll(&flash) == APP_OK);
+    assert(flash.state == W25Q32_READY);
 }
 
-static void test_w25q64_poll_timeout(void)
+static void test_w25q32_poll_timeout(void)
 {
     qspi_mock_t mock;
     app_qspi_bus_t bus;
-    w25q64_t flash;
+    w25q32_t flash;
 
     init_qspi_mock(&mock);
     mock.status_2 = STATUS_2_QUAD_ENABLE;
     mock.erase_busy_reads = -1;
     bus = make_qspi_bus(&mock);
-    assert(w25q64_init(&flash, &bus) == APP_OK);
-    assert(w25q64_start_sector_erase(&flash, 0U) == APP_OK);
+    assert(w25q32_init(&flash, &bus) == APP_OK);
+    assert(w25q32_start_sector_erase(&flash, 0U) == APP_OK);
     mock.now_ms = flash.deadline_ms;
-    assert(w25q64_poll(&flash) == APP_ETIMEOUT);
-    assert(flash.state == W25Q64_ERROR);
+    assert(w25q32_poll(&flash) == APP_ETIMEOUT);
+    assert(flash.state == W25Q32_ERROR);
     assert(flash.timeout_errors == 1U);
 }
 
@@ -495,10 +565,12 @@ int main(void)
     test_battery_safe_disable_and_conversion();
     test_battery_nonblocking_state_and_hysteresis();
     test_battery_conversion_timeout();
-    test_w25q64_init_jedec_qe_and_quad_read();
-    test_w25q64_alternate_jedec_id();
-    test_w25q64_program_erase_boundaries_and_poll();
-    test_w25q64_poll_timeout();
+    test_w25q32_init_jedec_qe_and_quad_read();
+    test_w25q32_alternate_jedec_id();
+    test_w25q32_rejects_unexpected_ids();
+    test_w25q32_capacity_boundaries();
+    test_w25q32_program_erase_boundaries_and_poll();
+    test_w25q32_poll_timeout();
     puts("power/storage tests passed");
     return 0;
 }

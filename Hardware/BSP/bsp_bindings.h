@@ -69,7 +69,7 @@ typedef struct {
 void bsp_bindings_init(void);
 const app_i2c_bus_t *bsp_head_i2c(head_id_t head);
 const app_spi_device_t *bsp_imu_spi(void);
-const app_qspi_bus_t *bsp_w25q64_qspi(void);
+const app_qspi_bus_t *bsp_w25q32_qspi(void);
 const app_adc_channel_t *bsp_battery_adc(void);
 
 app_status_t bsp_runtime_start(void);
@@ -83,6 +83,8 @@ void bsp_axis_stop_pwm(head_id_t axis);
 void bsp_axis_stop_all(void);
 
 app_status_t bsp_uart_write(const uint8_t *data, size_t length, uint32_t timeout_ms);
+app_status_t bsp_tjc_write(const uint8_t *data, size_t length, uint32_t timeout_ms);
+app_status_t bsp_tjc_set_baudrate(uint32_t baudrate);
 void bsp_watchdog_refresh(void);
 
 #endif

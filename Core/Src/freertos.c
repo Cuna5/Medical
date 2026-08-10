@@ -27,6 +27,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "app_tasks.h"
+#include "board_auto_test.h"
 #include "tim.h"
 
 /* USER CODE END Includes */
@@ -94,6 +95,7 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, char *pcTaskName)
    called if a stack overflow is detected. */
    (void)xTask;
    (void)pcTaskName;
+   debug_system.fatal_reason = APP_DEBUG_FATAL_STACK_OVERFLOW;
    app_fatal_hook();
 }
 /* USER CODE END 4 */
@@ -111,6 +113,7 @@ void vApplicationMallocFailedHook(void)
    FreeRTOSConfig.h, and the xPortGetFreeHeapSize() API function can be used
    to query the size of free heap space that remains (although it does not
    provide information on how the remaining heap might be fragmented). */
+   debug_system.fatal_reason = APP_DEBUG_FATAL_MALLOC_FAILED;
    app_fatal_hook();
 }
 /* USER CODE END 5 */
@@ -147,10 +150,19 @@ void MX_FREERTOS_Init(void) {
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
-  if (app_tasks_init() != APP_OK)
+#if BOARD_AUTO_TEST_MODE
+  if (board_auto_test_start() != APP_OK)
   {
     app_fatal_hook();
   }
+#else
+  debug_system.startup_status = app_tasks_init();
+  if (debug_system.startup_status != APP_OK)
+  {
+    debug_system.fatal_reason = APP_DEBUG_FATAL_APP_TASKS_INIT;
+    app_fatal_hook();
+  }
+#endif
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */

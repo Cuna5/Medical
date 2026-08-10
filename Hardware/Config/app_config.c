@@ -31,9 +31,27 @@ void app_config_load_safe_defaults(app_config_t *config)
         /* 200 Hz, 1600 us LED pulse, high-resolution mode; conservative LED current. */
         config->head[index].max30100_spo2_config = 0x4FU;
         config->head[index].max30100_led_config = 0x33U;
+        /*
+         * Generic ratio-of-ratios starting curve.  It produces an explicitly
+         * uncalibrated estimate until each finished optical head is validated
+         * against a reference pulse oximeter and spo2_calibrated is set.
+         */
+        config->head[index].spo2_calibrated = false;
+        config->head[index].spo2_cal_a_q12 = APP_SPO2_DEFAULT_A_Q12;
+        config->head[index].spo2_cal_b_q12 = APP_SPO2_DEFAULT_B_Q12;
+        config->head[index].spo2_cal_c_q12 = APP_SPO2_DEFAULT_C_Q12;
 
-        /* Mechanical/electrical parameters are not confirmed: motion stays disabled. */
-        config->axis[index].parameters_valid = false;
+        /*
+         * Function mode starts all three STEP outputs at 500 Hz with a
+         * 50 percent duty cycle.  Common-anode DM542 wiring makes STEP, DIR
+         * and ENA active low at the MCU-side control outputs.
+         */
+        config->axis[index].parameters_valid = true;
+        config->axis[index].enable_active_low = true;
+        config->axis[index].direction_inverted = true;
+        config->axis[index].step_high_us = APP_FUNCTION_PWM_HIGH_US;
+        config->axis[index].step_period_us = APP_FUNCTION_PWM_PERIOD_US;
+        config->axis[index].max_step_rate_hz = APP_FUNCTION_STEP_RATE_HZ;
     }
 
     /* Divider, VDDA and protection thresholds must come from board validation. */
@@ -48,6 +66,7 @@ void app_config_load_safe_defaults(app_config_t *config)
 bool app_config_is_valid(const app_config_t *config)
 {
     uint64_t divider_total;
+    size_t index;
 
     if (config == NULL) {
         return false;
@@ -56,6 +75,28 @@ bool app_config_is_valid(const app_config_t *config)
         (config->version != APP_CONFIG_VERSION) ||
         (config->length != sizeof(*config))) {
         return false;
+    }
+    for (index = 0U; index < HEAD_COUNT; ++index) {
+        const app_head_config_t *head = &config->head[index];
+        const app_axis_config_t *axis = &config->axis[index];
+        if ((head->spo2_cal_a_q12 < -(INT32_C(150) << APP_SPO2_COEFFICIENT_Q)) ||
+            (head->spo2_cal_a_q12 > (INT32_C(150) << APP_SPO2_COEFFICIENT_Q)) ||
+            (head->spo2_cal_b_q12 < -(INT32_C(250) << APP_SPO2_COEFFICIENT_Q)) ||
+            (head->spo2_cal_b_q12 > (INT32_C(250) << APP_SPO2_COEFFICIENT_Q)) ||
+            (head->spo2_cal_c_q12 < 0) ||
+            (head->spo2_cal_c_q12 > (INT32_C(150) << APP_SPO2_COEFFICIENT_Q))) {
+            return false;
+        }
+        if (axis->parameters_valid &&
+            ((axis->step_period_us < 2U) ||
+             (axis->step_period_us > 65536U) ||
+             (axis->step_high_us == 0U) ||
+             (axis->step_high_us >= axis->step_period_us) ||
+             (axis->max_step_rate_hz == 0U) ||
+             (axis->max_step_rate_hz >
+              (UINT32_C(1000000) / (axis->step_high_us + 1U))))) {
+            return false;
+        }
     }
     if (config->battery.parameters_valid) {
         divider_total = (uint64_t)config->battery.divider_top_ohm +

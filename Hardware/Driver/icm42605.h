@@ -18,6 +18,8 @@ typedef struct {
 typedef struct {
     const app_spi_device_t *spi;
     uint32_t io_errors;
+    app_status_t init_status;
+    uint8_t who_am_i;
     bool initialized;
 } icm42605_t;
 

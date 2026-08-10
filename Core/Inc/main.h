@@ -57,20 +57,22 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define W25Q64_IO2_Pin GPIO_PIN_2
-#define W25Q64_IO2_GPIO_Port GPIOE
+#define W25Q32_IO2_Pin GPIO_PIN_2
+#define W25Q32_IO2_GPIO_Port GPIOE
+#define CUN_DIR_Pin GPIO_PIN_11
+#define CUN_DIR_GPIO_Port GPIOI
 #define GUAN_SDA_Pin GPIO_PIN_0
 #define GUAN_SDA_GPIO_Port GPIOF
 #define GUAN_SCL_Pin GPIO_PIN_1
 #define GUAN_SCL_GPIO_Port GPIOF
-#define W25Q64_IO3_Pin GPIO_PIN_6
-#define W25Q64_IO3_GPIO_Port GPIOF
-#define W25Q64_IO0_Pin GPIO_PIN_8
-#define W25Q64_IO0_GPIO_Port GPIOF
-#define W25Q64_IO1_Pin GPIO_PIN_9
-#define W25Q64_IO1_GPIO_Port GPIOF
-#define W25Q64_CLK_Pin GPIO_PIN_10
-#define W25Q64_CLK_GPIO_Port GPIOF
+#define W25Q32_IO3_Pin GPIO_PIN_6
+#define W25Q32_IO3_GPIO_Port GPIOF
+#define W25Q32_IO0_Pin GPIO_PIN_8
+#define W25Q32_IO0_GPIO_Port GPIOF
+#define W25Q32_IO1_Pin GPIO_PIN_9
+#define W25Q32_IO1_GPIO_Port GPIOF
+#define W25Q32_CLK_Pin GPIO_PIN_10
+#define W25Q32_CLK_GPIO_Port GPIOF
 #define IMU_SCK_Pin GPIO_PIN_5
 #define IMU_SCK_GPIO_Port GPIOA
 #define MCU_MISO_Pin GPIO_PIN_6
@@ -82,32 +84,32 @@ void Error_Handler(void);
 #define IMU_INT_Pin GPIO_PIN_5
 #define IMU_INT_GPIO_Port GPIOC
 #define IMU_INT_EXTI_IRQn EXTI9_5_IRQn
-#define GUAN_STEP_Pin GPIO_PIN_9
-#define GUAN_STEP_GPIO_Port GPIOE
-#define W25Q64_NCS_Pin GPIO_PIN_10
-#define W25Q64_NCS_GPIO_Port GPIOB
+#define W25Q32_NCS_Pin GPIO_PIN_10
+#define W25Q32_NCS_GPIO_Port GPIOB
 #define CHI_SCL_Pin GPIO_PIN_7
 #define CHI_SCL_GPIO_Port GPIOH
 #define CHI_SDA_Pin GPIO_PIN_8
 #define CHI_SDA_GPIO_Port GPIOH
+#define GUAN_STEP_Pin GPIO_PIN_10
+#define GUAN_STEP_GPIO_Port GPIOH
 #define CHI_STEP_Pin GPIO_PIN_12
 #define CHI_STEP_GPIO_Port GPIOD
 #define CUN_ENA_Pin GPIO_PIN_3
 #define CUN_ENA_GPIO_Port GPIOG
-#define CUN_DIR_Pin GPIO_PIN_4
-#define CUN_DIR_GPIO_Port GPIOG
 #define GUAN_DIR_Pin GPIO_PIN_6
 #define GUAN_DIR_GPIO_Port GPIOG
 #define CHI_ENA_Pin GPIO_PIN_7
 #define CHI_ENA_GPIO_Port GPIOG
+#define GUAN_ENA_Pin GPIO_PIN_6
+#define GUAN_ENA_GPIO_Port GPIOC
 #define CHI_DIR_Pin GPIO_PIN_8
-#define CHI_DIR_GPIO_Port GPIOG
-#define CUN_STEP_Pin GPIO_PIN_6
-#define CUN_STEP_GPIO_Port GPIOC
+#define CHI_DIR_GPIO_Port GPIOC
 #define CUN_SCL_Pin GPIO_PIN_6
 #define CUN_SCL_GPIO_Port GPIOB
 #define CUN_SDA_Pin GPIO_PIN_7
 #define CUN_SDA_GPIO_Port GPIOB
+#define CUN_STEP_Pin GPIO_PIN_5
+#define CUN_STEP_GPIO_Port GPIOI
 
 /* USER CODE BEGIN Private defines */
 

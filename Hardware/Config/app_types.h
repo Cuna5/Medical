@@ -30,7 +30,17 @@ enum {
     APP_SAMPLE_PPG_VALID      = (1U << 1),
     APP_SAMPLE_PPG_OVERFLOW   = (1U << 2),
     APP_SAMPLE_SENSOR_ERROR   = (1U << 3),
-    APP_SAMPLE_ARTIFACT       = (1U << 4)
+    APP_SAMPLE_ARTIFACT       = (1U << 4),
+    APP_SAMPLE_PRESSURE_ERROR = (1U << 5),
+    APP_SAMPLE_PPG_ERROR      = (1U << 6)
+};
+
+enum {
+    APP_VITAL_PULSE_VALID     = (1U << 0),
+    APP_VITAL_SPO2_VALID      = (1U << 1),
+    APP_VITAL_SPO2_CALIBRATED = (1U << 2),
+    APP_VITAL_SIGNAL_STABLE   = (1U << 3),
+    APP_VITAL_PULSE_PRESSURE_VALID = (1U << 4)
 };
 
 enum {
@@ -46,6 +56,12 @@ typedef struct {
     uint16_t ppg_red_raw;
     uint16_t ppg_ir_raw;
     uint32_t ppg_sequence;
+    uint16_t pulse_bpm_x10;
+    uint16_t spo2_percent_x10;
+    uint16_t perfusion_q15;
+    uint16_t vital_flags;
+    uint16_t pulse_pressure_pa;
+    uint8_t ppg_waveform_u8;
     int32_t pressure_offset_us;
     int32_t ppg_offset_us;
     uint16_t quality_flags;

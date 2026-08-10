@@ -41,7 +41,7 @@ void MX_QUADSPI_Init(void)
   hqspi.Init.ClockPrescaler = 8-1;
   hqspi.Init.FifoThreshold = 4;
   hqspi.Init.SampleShifting = QSPI_SAMPLE_SHIFTING_NONE;
-  hqspi.Init.FlashSize = 22;
+  hqspi.Init.FlashSize = 21;
   hqspi.Init.ChipSelectHighTime = QSPI_CS_HIGH_TIME_2_CYCLE;
   hqspi.Init.ClockMode = QSPI_CLOCK_MODE_0;
   hqspi.Init.FlashID = QSPI_FLASH_ID_1;
@@ -90,33 +90,33 @@ void HAL_QSPI_MspInit(QSPI_HandleTypeDef* qspiHandle)
     PF10     ------> QUADSPI_CLK
     PB10     ------> QUADSPI_BK1_NCS
     */
-    GPIO_InitStruct.Pin = W25Q64_IO2_Pin;
+    GPIO_InitStruct.Pin = W25Q32_IO2_Pin;
     GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     GPIO_InitStruct.Alternate = GPIO_AF9_QUADSPI;
-    HAL_GPIO_Init(W25Q64_IO2_GPIO_Port, &GPIO_InitStruct);
+    HAL_GPIO_Init(W25Q32_IO2_GPIO_Port, &GPIO_InitStruct);
 
-    GPIO_InitStruct.Pin = W25Q64_IO3_Pin|W25Q64_CLK_Pin;
+    GPIO_InitStruct.Pin = W25Q32_IO3_Pin|W25Q32_CLK_Pin;
     GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     GPIO_InitStruct.Alternate = GPIO_AF9_QUADSPI;
     HAL_GPIO_Init(GPIOF, &GPIO_InitStruct);
 
-    GPIO_InitStruct.Pin = W25Q64_IO0_Pin|W25Q64_IO1_Pin;
+    GPIO_InitStruct.Pin = W25Q32_IO0_Pin|W25Q32_IO1_Pin;
     GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     GPIO_InitStruct.Alternate = GPIO_AF10_QUADSPI;
     HAL_GPIO_Init(GPIOF, &GPIO_InitStruct);
 
-    GPIO_InitStruct.Pin = W25Q64_NCS_Pin;
+    GPIO_InitStruct.Pin = W25Q32_NCS_Pin;
     GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     GPIO_InitStruct.Alternate = GPIO_AF9_QUADSPI;
-    HAL_GPIO_Init(W25Q64_NCS_GPIO_Port, &GPIO_InitStruct);
+    HAL_GPIO_Init(W25Q32_NCS_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE BEGIN QUADSPI_MspInit 1 */
 
@@ -143,11 +143,11 @@ void HAL_QSPI_MspDeInit(QSPI_HandleTypeDef* qspiHandle)
     PF10     ------> QUADSPI_CLK
     PB10     ------> QUADSPI_BK1_NCS
     */
-    HAL_GPIO_DeInit(W25Q64_IO2_GPIO_Port, W25Q64_IO2_Pin);
+    HAL_GPIO_DeInit(W25Q32_IO2_GPIO_Port, W25Q32_IO2_Pin);
 
-    HAL_GPIO_DeInit(GPIOF, W25Q64_IO3_Pin|W25Q64_IO0_Pin|W25Q64_IO1_Pin|W25Q64_CLK_Pin);
+    HAL_GPIO_DeInit(GPIOF, W25Q32_IO3_Pin|W25Q32_IO0_Pin|W25Q32_IO1_Pin|W25Q32_CLK_Pin);
 
-    HAL_GPIO_DeInit(W25Q64_NCS_GPIO_Port, W25Q64_NCS_Pin);
+    HAL_GPIO_DeInit(W25Q32_NCS_GPIO_Port, W25Q32_NCS_Pin);
 
   /* USER CODE BEGIN QUADSPI_MspDeInit 1 */
 

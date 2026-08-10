@@ -116,37 +116,52 @@ app_status_t ms5837_init(ms5837_t *device, const app_i2c_bus_t *bus, uint8_t osr
     (void)memset(device, 0, sizeof(*device));
     device->bus = bus;
     device->osr_code = osr_code & 0x0EU;
+    device->init_status = APP_ENOTREADY;
+    device->init_prom_index = 0xFFU;
+    device->init_command = command;
 
     status = bus->write(bus->context, MS5837_I2C_ADDRESS, &command, 1U,
                         MS5837_IO_TIMEOUT_MS);
     if (status != APP_OK) {
+        device->init_status = status;
         return status;
     }
     bus->delay_ms(3U);
 
-    for (index = 0U; index < 8U; ++index) {
+    /* The MS5837 PROM holds words C0 through C6 (112 bits).  prom[7] is
+       only a zero-filled auxiliary word required by the CRC-4 algorithm. */
+    for (index = 0U; index < MS5837_PROM_WORD_COUNT; ++index) {
         command = (uint8_t)(MS5837_CMD_PROM + (index * 2U));
+        device->init_prom_index = index;
+        device->init_command = command;
         status = bus->write(bus->context, MS5837_I2C_ADDRESS, &command, 1U,
                             MS5837_IO_TIMEOUT_MS);
         if (status != APP_OK) {
+            device->init_status = status;
             return status;
         }
         status = bus->read(bus->context, MS5837_I2C_ADDRESS, bytes, 2U,
                            MS5837_IO_TIMEOUT_MS);
         if (status != APP_OK) {
+            device->init_status = status;
             return status;
         }
         device->prom[index] = ((uint16_t)bytes[0] << 8) | bytes[1];
         all_zero = all_zero && (device->prom[index] == 0U);
         all_one = all_one && (device->prom[index] == 0xFFFFU);
     }
+    device->prom[7] = 0U;
+    device->init_prom_index = MS5837_PROM_WORD_COUNT;
     if (all_zero || all_one) {
+        device->init_status = APP_EIO;
         return APP_EIO;
     }
     if (ms5837_crc4(device->prom) != (uint8_t)(device->prom[0] >> 12)) {
+        device->init_status = APP_ECRC;
         return APP_ECRC;
     }
     device->initialized = true;
+    device->init_status = APP_OK;
     return APP_OK;
 }
 
