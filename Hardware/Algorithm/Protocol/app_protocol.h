@@ -4,7 +4,7 @@
 #include "app_types.h"
 
 #define APP_PROTOCOL_SYNC          0xAA55U
-#define APP_PROTOCOL_VERSION       1U
+#define APP_PROTOCOL_VERSION       2U
 #define APP_PROTOCOL_MSG_RAW_FRAME 1U
 #define APP_PROTOCOL_MAX_FRAME     192U
 

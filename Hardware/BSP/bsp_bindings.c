@@ -13,8 +13,7 @@
 
 #define BSP_SPI_TRANSFER_MAX 32U
 
-/* PG5 is configured as the middle-axis enable output but currently has no
- * CubeMX label. Prefer the generated label automatically once it is restored. */
+/* Keep a legacy PG5 fallback for projects generated before GUAN_ENA was named. */
 #if defined(GUAN_ENA_GPIO_Port) && defined(GUAN_ENA_Pin)
 #define BSP_GUAN_ENA_GPIO_Port GUAN_ENA_GPIO_Port
 #define BSP_GUAN_ENA_Pin       GUAN_ENA_Pin
@@ -276,7 +275,7 @@ static uint32_t bsp_tick_ms(void)
     return HAL_GetTick();
 }
 
-static const app_qspi_bus_t w25q64_bus = {
+static const app_qspi_bus_t w25q32_bus = {
     &qspi_context, qspi_command, qspi_transmit, qspi_receive,
     bsp_delay_ms, bsp_tick_ms
 };
@@ -353,9 +352,9 @@ static const app_adc_channel_t battery_adc = {
 };
 
 static const bsp_axis_binding_t axis_binding[HEAD_COUNT] = {
-    {&htim3, TIM_CHANNEL_1, CUN_ENA_GPIO_Port, CUN_ENA_Pin,
+    {&htim8, TIM_CHANNEL_1, CUN_ENA_GPIO_Port, CUN_ENA_Pin,
      CUN_DIR_GPIO_Port, CUN_DIR_Pin},
-    {&htim1, TIM_CHANNEL_1, BSP_GUAN_ENA_GPIO_Port, BSP_GUAN_ENA_Pin,
+    {&htim5, TIM_CHANNEL_1, BSP_GUAN_ENA_GPIO_Port, BSP_GUAN_ENA_Pin,
      GUAN_DIR_GPIO_Port, GUAN_DIR_Pin},
     {&htim4, TIM_CHANNEL_1, CHI_ENA_GPIO_Port, CHI_ENA_Pin,
      CHI_DIR_GPIO_Port, CHI_DIR_Pin}
@@ -380,9 +379,9 @@ const app_spi_device_t *bsp_imu_spi(void)
     return &imu_device;
 }
 
-const app_qspi_bus_t *bsp_w25q64_qspi(void)
+const app_qspi_bus_t *bsp_w25q32_qspi(void)
 {
-    return &w25q64_bus;
+    return &w25q32_bus;
 }
 
 const app_adc_channel_t *bsp_battery_adc(void)
@@ -392,11 +391,20 @@ const app_adc_channel_t *bsp_battery_adc(void)
 
 app_status_t bsp_runtime_start(void)
 {
-    HAL_StatusTypeDef time_status = HAL_TIM_Base_Start(&htim2);
-    HAL_StatusTypeDef tick_status = HAL_TIM_Base_Start_IT(&htim7);
+    HAL_StatusTypeDef time_status = HAL_OK;
+    HAL_StatusTypeDef tick_status = HAL_OK;
 
-    if (((time_status != HAL_OK) && (time_status != HAL_BUSY)) ||
-        ((tick_status != HAL_OK) && (tick_status != HAL_BUSY))) {
+    /* TIM2 is also the FreeRTOS run-time statistics clock.  The kernel starts
+     * it before the acquisition task runs, and HAL_TIM_Base_Start() returns
+     * HAL_ERROR (not HAL_BUSY) when asked to start an already-running timer. */
+    if (htim2.State == HAL_TIM_STATE_READY) {
+        time_status = HAL_TIM_Base_Start(&htim2);
+    }
+    if (htim7.State == HAL_TIM_STATE_READY) {
+        tick_status = HAL_TIM_Base_Start_IT(&htim7);
+    }
+
+    if ((time_status != HAL_OK) || (tick_status != HAL_OK)) {
         return APP_EIO;
     }
     return APP_OK;
@@ -472,6 +480,14 @@ app_status_t bsp_axis_start_pwm(head_id_t axis, uint32_t period_us, uint32_t hig
     }
     __HAL_TIM_SET_AUTORELOAD(binding->timer, period_us - 1U);
     __HAL_TIM_SET_COMPARE(binding->timer, binding->channel, high_us);
+    /*
+     * TIM4 uses ARR preload.  Force the new ARR/CCR values into the active
+     * registers before enabling the counter so its first PWM cycle has the
+     * requested period and duty cycle too.
+     */
+    if (HAL_TIM_GenerateEvent(binding->timer, TIM_EVENTSOURCE_UPDATE) != HAL_OK) {
+        return APP_EIO;
+    }
     __HAL_TIM_SET_COUNTER(binding->timer, 0U);
     return status_from_hal(HAL_TIM_PWM_Start(binding->timer, binding->channel));
 }
@@ -500,6 +516,27 @@ app_status_t bsp_uart_write(const uint8_t *data, size_t length, uint32_t timeout
     }
     return status_from_hal(HAL_UART_Transmit(&huart3, (uint8_t *)data,
                                              (uint16_t)length, timeout_ms));
+}
+
+app_status_t bsp_tjc_write(const uint8_t *data, size_t length, uint32_t timeout_ms)
+{
+    if ((data == NULL) || (length == 0U) || (length > UINT16_MAX)) {
+        return APP_EINVAL;
+    }
+    return status_from_hal(HAL_UART_Transmit(&huart4, (uint8_t *)data,
+                                             (uint16_t)length, timeout_ms));
+}
+
+app_status_t bsp_tjc_set_baudrate(uint32_t baudrate)
+{
+    if ((baudrate < 2400U) || (baudrate > 921600U)) {
+        return APP_EINVAL;
+    }
+    if (HAL_UART_DeInit(&huart4) != HAL_OK) {
+        return APP_EIO;
+    }
+    huart4.Init.BaudRate = baudrate;
+    return status_from_hal(HAL_UART_Init(&huart4));
 }
 
 void bsp_watchdog_refresh(void)

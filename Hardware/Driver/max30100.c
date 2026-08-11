@@ -11,6 +11,7 @@
 #define REG_LED_CONFIG     0x09U
 #define REG_PART_ID        0xFFU
 #define MODE_RESET         0x40U
+#define MODE_SHUTDOWN      0x80U
 #define MODE_SPO2          0x03U
 #define MAX30100_PART_ID   0x11U
 #define IO_TIMEOUT_MS      2U
@@ -30,7 +31,7 @@ static app_status_t read_reg(max30100_t *device, uint8_t reg, uint8_t *value)
 app_status_t max30100_init(max30100_t *device, const app_i2c_bus_t *bus,
                            uint8_t spo2_config, uint8_t led_config)
 {
-    uint8_t value;
+    uint8_t value = 0U;
     uint8_t retry;
     app_status_t status;
 
@@ -40,13 +41,19 @@ app_status_t max30100_init(max30100_t *device, const app_i2c_bus_t *bus,
     }
     (void)memset(device, 0, sizeof(*device));
     device->bus = bus;
+    device->init_status = APP_ENOTREADY;
 
     status = read_reg(device, REG_PART_ID, &value);
+    if (status == APP_OK) {
+        device->part_id = value;
+    }
     if ((status != APP_OK) || (value != MAX30100_PART_ID)) {
-        return (status == APP_OK) ? APP_EIO : status;
+        device->init_status = (status == APP_OK) ? APP_EIO : status;
+        return device->init_status;
     }
     status = write_reg(device, REG_MODE_CONFIG, MODE_RESET);
     if (status != APP_OK) {
+        device->init_status = status;
         return status;
     }
     for (retry = 0U; retry < 10U; ++retry) {
@@ -57,6 +64,7 @@ app_status_t max30100_init(max30100_t *device, const app_i2c_bus_t *bus,
         }
     }
     if ((status != APP_OK) || ((value & MODE_RESET) != 0U)) {
+        device->init_status = APP_ETIMEOUT;
         return APP_ETIMEOUT;
     }
 
@@ -67,9 +75,27 @@ app_status_t max30100_init(max30100_t *device, const app_i2c_bus_t *bus,
     if (status == APP_OK) status = write_reg(device, REG_LED_CONFIG, led_config);
     if (status == APP_OK) status = write_reg(device, REG_MODE_CONFIG, MODE_SPO2);
     if (status != APP_OK) {
+        device->init_status = status;
         return status;
     }
     device->initialized = true;
+    device->init_status = APP_OK;
+    return APP_OK;
+}
+
+app_status_t max30100_shutdown(max30100_t *device)
+{
+    app_status_t status;
+
+    if ((device == NULL) || (device->bus == NULL) || !device->initialized) {
+        return APP_EINVAL;
+    }
+    status = write_reg(device, REG_MODE_CONFIG, MODE_SHUTDOWN);
+    if (status != APP_OK) {
+        ++device->io_errors;
+        return status;
+    }
+    device->initialized = false;
     return APP_OK;
 }
 

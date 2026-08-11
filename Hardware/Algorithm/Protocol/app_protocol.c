@@ -65,6 +65,10 @@ app_status_t app_protocol_encode_acquisition(const acquisition_frame_t *frame,
             !put_u16(&writer, sample->ppg_red_raw) ||
             !put_u16(&writer, sample->ppg_ir_raw) ||
             !put_u32(&writer, sample->ppg_sequence) ||
+            !put_u16(&writer, sample->pulse_bpm_x10) ||
+            !put_u16(&writer, sample->spo2_percent_x10) ||
+            !put_u16(&writer, sample->perfusion_q15) ||
+            !put_u16(&writer, sample->vital_flags) ||
             !put_u32(&writer, (uint32_t)sample->pressure_offset_us) ||
             !put_u32(&writer, (uint32_t)sample->ppg_offset_us) ||
             !put_u16(&writer, sample->quality_flags) ||

@@ -4,6 +4,7 @@
 #include "bsp_bindings.h"
 
 #define MS5837_I2C_ADDRESS 0x76U
+#define MS5837_PROM_WORD_COUNT 7U
 
 typedef enum {
     MS5837_CONVERSION_NONE = 0,
@@ -27,6 +28,9 @@ typedef struct {
     uint64_t ready_at_us;
     ms5837_sample_t sample;
     uint32_t io_errors;
+    app_status_t init_status;
+    uint8_t init_prom_index;
+    uint8_t init_command;
     bool initialized;
 } ms5837_t;
 

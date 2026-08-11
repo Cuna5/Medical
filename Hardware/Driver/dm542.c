@@ -24,15 +24,15 @@ app_status_t dm542_init(dm542_axis_t *axis, head_id_t id,
         axis->state = DM542_DISABLED;
         return APP_ENOTREADY;
     }
+    if (set_enabled(axis, false) != APP_OK) {
+        axis->state = DM542_FAULT;
+        return APP_EIO;
+    }
     if ((config->step_high_us == 0U) || (config->step_period_us < 2U) ||
         (config->step_high_us >= config->step_period_us) ||
         (config->max_step_rate_hz == 0U)) {
         axis->state = DM542_FAULT;
         return APP_EINVAL;
-    }
-    if (set_enabled(axis, false) != APP_OK) {
-        axis->state = DM542_FAULT;
-        return APP_EIO;
     }
     axis->state = DM542_READY;
     return APP_OK;
@@ -61,11 +61,12 @@ app_status_t dm542_start(dm542_axis_t *axis, bool positive_direction,
 
     direction_pin = positive_direction ^ axis->config.direction_inverted;
     status = bsp_axis_write_direction(axis->axis, direction_pin);
-    if (status == APP_OK) status = set_enabled(axis, true);
     if (status == APP_OK) {
         status = bsp_axis_start_pwm(axis->axis, period_us, axis->config.step_high_us);
     }
+    if (status == APP_OK) status = set_enabled(axis, true);
     if (status != APP_OK) {
+        (void)set_enabled(axis, false);
         bsp_axis_stop_pwm(axis->axis);
         axis->state = DM542_FAULT;
         return status;
@@ -79,11 +80,15 @@ void dm542_stop(dm542_axis_t *axis, bool disable_output)
     if (axis == NULL) {
         return;
     }
-    bsp_axis_stop_pwm(axis->axis);
     if (axis->config.parameters_valid && disable_output) {
         (void)set_enabled(axis, false);
+        bsp_axis_stop_pwm(axis->axis);
         axis->state = DM542_DISABLED;
-    } else if (axis->state != DM542_FAULT) {
+    } else {
+        bsp_axis_stop_pwm(axis->axis);
+        if (axis->state == DM542_FAULT) {
+            return;
+        }
         axis->state = DM542_STOPPED;
     }
 }
@@ -91,8 +96,8 @@ void dm542_stop(dm542_axis_t *axis, bool disable_output)
 void dm542_emergency_stop(dm542_axis_t axis[HEAD_COUNT])
 {
     head_id_t id;
-    bsp_axis_stop_all();
     if (axis == NULL) {
+        bsp_axis_stop_all();
         return;
     }
     for (id = HEAD_CUN; id < HEAD_COUNT; id = (head_id_t)(id + 1)) {
@@ -101,4 +106,5 @@ void dm542_emergency_stop(dm542_axis_t axis[HEAD_COUNT])
         }
         axis[id].state = DM542_FAULT;
     }
+    bsp_axis_stop_all();
 }
