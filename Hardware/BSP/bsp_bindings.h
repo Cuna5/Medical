@@ -74,6 +74,7 @@ const app_adc_channel_t *bsp_battery_adc(void);
 
 app_status_t bsp_runtime_start(void);
 uint64_t bsp_time_us(void);
+uint32_t bsp_time_ms(void);
 bool bsp_imu_interrupt_pending(void);
 
 app_status_t bsp_axis_write_enable(head_id_t axis, bool pin_high);
@@ -85,6 +86,10 @@ void bsp_axis_stop_all(void);
 app_status_t bsp_uart_write(const uint8_t *data, size_t length, uint32_t timeout_ms);
 app_status_t bsp_tjc_write(const uint8_t *data, size_t length, uint32_t timeout_ms);
 app_status_t bsp_tjc_set_baudrate(uint32_t baudrate);
+app_status_t bsp_tjc_rx_start(void);
+size_t bsp_tjc_read(uint8_t *data, uint32_t *arrival_ms, size_t capacity);
+bool bsp_tjc_rx_fault_pending(void);
+bool bsp_tjc_rx_faulted(void);
 void bsp_watchdog_refresh(void);
 
 #endif

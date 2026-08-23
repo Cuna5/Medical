@@ -385,8 +385,35 @@ void ppg_vitals_process(ppg_vitals_state_t *state, acquisition_frame_t *frame,
         if (invalid) {
             reset_head(head);
         } else if ((sample->quality_flags & APP_SAMPLE_PPG_VALID) != 0U) {
-            process_sample(head, sample, &config->head[head_id],
-                           frame->sqi[head_id]);
+            uint8_t batch_count = frame->ppg_batch_count[head_id];
+
+            if (batch_count > APP_PPG_BATCH_CAPACITY) {
+                reset_head(head);
+            } else if (batch_count != 0U) {
+                uint8_t batch_index;
+
+                /* Preserve every FIFO sample in sequence order.  The public
+                 * head sample remains the newest value for UI/protocol use. */
+                for (batch_index = 0U; batch_index < batch_count;
+                     ++batch_index) {
+                    const app_ppg_fifo_sample_t *fifo_sample =
+                        &frame->ppg_batch[head_id][batch_index];
+                    head_sample_t algorithm_sample;
+
+                    (void)memset(&algorithm_sample, 0,
+                                 sizeof(algorithm_sample));
+                    algorithm_sample.ppg_red_raw = fifo_sample->red_raw;
+                    algorithm_sample.ppg_ir_raw = fifo_sample->ir_raw;
+                    algorithm_sample.ppg_sequence = fifo_sample->sequence;
+                    process_sample(head, &algorithm_sample,
+                                   &config->head[head_id],
+                                   frame->sqi[head_id]);
+                }
+            } else {
+                /* Compatibility path for callers that publish one sample. */
+                process_sample(head, sample, &config->head[head_id],
+                               frame->sqi[head_id]);
+            }
         } else if (++head->missing_frames > PPG_MAX_MISSING_FRAMES) {
             reset_head(head);
         }

@@ -127,11 +127,107 @@ static void test_data_head_selection(void)
     assert(tjc_select_pressure_head(&frame) == HEAD_GUAN);
 }
 
+static bool feed_motor_bytes(tjc_t *device, const uint8_t *data, size_t length,
+                             tjc_motor_event_t *event)
+{
+    size_t index;
+    bool decoded = false;
+
+    for (index = 0U; index < length; ++index) {
+        if (tjc_feed_motor_rx_byte(device, data[index], event)) {
+            assert(!decoded);
+            decoded = true;
+        }
+    }
+    return decoded;
+}
+
+static void test_motor_event_parser(void)
+{
+    static const uint8_t commands[HEAD_COUNT][3U][TJC_MOTOR_FRAME_LENGTH] = {
+        {
+            {0x55U, 0xAAU, 0x01U, 0x00U, 0x00U,
+             0x84U, 0x92U, 0xFFU, 0xFFU, 0xFFU},
+            {0x55U, 0xAAU, 0x01U, 0x00U, 0x01U,
+             0xA5U, 0x82U, 0xFFU, 0xFFU, 0xFFU},
+            {0x55U, 0xAAU, 0x01U, 0x00U, 0x02U,
+             0xC6U, 0xB2U, 0xFFU, 0xFFU, 0xFFU}
+        },
+        {
+            {0x55U, 0xAAU, 0x01U, 0x01U, 0x00U,
+             0xB5U, 0xA1U, 0xFFU, 0xFFU, 0xFFU},
+            {0x55U, 0xAAU, 0x01U, 0x01U, 0x01U,
+             0x94U, 0xB1U, 0xFFU, 0xFFU, 0xFFU},
+            {0x55U, 0xAAU, 0x01U, 0x01U, 0x02U,
+             0xF7U, 0x81U, 0xFFU, 0xFFU, 0xFFU}
+        },
+        {
+            {0x55U, 0xAAU, 0x01U, 0x02U, 0x00U,
+             0xE6U, 0xF4U, 0xFFU, 0xFFU, 0xFFU},
+            {0x55U, 0xAAU, 0x01U, 0x02U, 0x01U,
+             0xC7U, 0xE4U, 0xFFU, 0xFFU, 0xFFU},
+            {0x55U, 0xAAU, 0x01U, 0x02U, 0x02U,
+             0xA4U, 0xD4U, 0xFFU, 0xFFU, 0xFFU}
+        }
+    };
+    static const uint8_t noise[] = {0x00U, 0x88U, 0xFFU, 0x55U};
+    static const uint8_t overlapped[] = {
+        0x55U, 0x55U, 0xAAU, 0x01U, 0x02U, 0x01U,
+        0xC7U, 0xE4U, 0xFFU, 0xFFU, 0xFFU
+    };
+    tx_mock_t mock;
+    tjc_t device = make_device(&mock);
+    tjc_motor_event_t event;
+    head_id_t axis;
+    uint8_t action;
+
+    assert(!feed_motor_bytes(&device, noise, sizeof(noise), &event));
+    /* The trailing 0x55 from the noise is retained as a possible header. */
+    assert(device.motor_rx_length == 1U);
+    tjc_reset_motor_rx(&device);
+    assert(device.motor_rx_length == 0U);
+    tjc_reset_motor_rx(NULL);
+
+    for (axis = HEAD_CUN; axis < HEAD_COUNT;
+         axis = (head_id_t)(axis + 1)) {
+        for (action = 0U; action <= (uint8_t)TJC_MOTOR_BACKWARD; ++action) {
+            assert(feed_motor_bytes(&device, commands[axis][action],
+                                    TJC_MOTOR_FRAME_LENGTH, &event));
+            assert(event.axis == axis);
+            assert(event.action == (tjc_motor_action_t)action);
+        }
+    }
+
+    assert(feed_motor_bytes(&device, overlapped, sizeof(overlapped), &event));
+    assert(event.axis == HEAD_CHI);
+    assert(event.action == TJC_MOTOR_FORWARD);
+
+    {
+        uint8_t invalid[TJC_MOTOR_FRAME_LENGTH];
+        (void)memcpy(invalid, commands[HEAD_CUN][TJC_MOTOR_FORWARD],
+                     sizeof(invalid));
+        invalid[4] = 3U;
+        assert(!feed_motor_bytes(&device, invalid, sizeof(invalid), &event));
+        (void)memcpy(invalid, commands[HEAD_CUN][TJC_MOTOR_FORWARD],
+                     sizeof(invalid));
+        invalid[5] ^= 0x01U;
+        assert(!feed_motor_bytes(&device, invalid, sizeof(invalid), &event));
+        (void)memcpy(invalid, commands[HEAD_CUN][TJC_MOTOR_FORWARD],
+                     sizeof(invalid));
+        invalid[9] = 0U;
+        assert(!feed_motor_bytes(&device, invalid, sizeof(invalid), &event));
+    }
+
+    assert(!tjc_feed_motor_rx_byte(NULL, 0x55U, &event));
+    assert(!tjc_feed_motor_rx_byte(&device, 0x55U, NULL));
+}
+
 int main(void)
 {
     test_commands();
     test_validation_and_transport_error();
     test_data_head_selection();
+    test_motor_event_parser();
     puts("tjc tests passed");
     return 0;
 }

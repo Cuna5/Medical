@@ -12,6 +12,12 @@
 #include "usart.h"
 
 #define BSP_SPI_TRANSFER_MAX 32U
+#define BSP_TJC_RX_BUFFER_SIZE 128U
+#define BSP_TJC_RX_BUFFER_MASK (BSP_TJC_RX_BUFFER_SIZE - 1U)
+
+#if (BSP_TJC_RX_BUFFER_SIZE & BSP_TJC_RX_BUFFER_MASK) != 0U
+#error "BSP_TJC_RX_BUFFER_SIZE must be a power of two"
+#endif
 
 /* Keep a legacy PG5 fallback for projects generated before GUAN_ENA was named. */
 #if defined(GUAN_ENA_GPIO_Port) && defined(GUAN_ENA_Pin)
@@ -37,6 +43,12 @@ typedef struct {
 } bsp_axis_binding_t;
 
 static volatile bool imu_interrupt_pending;
+static uint8_t tjc_rx_buffer[BSP_TJC_RX_BUFFER_SIZE];
+static uint32_t tjc_rx_arrival_ms[BSP_TJC_RX_BUFFER_SIZE];
+static uint8_t tjc_rx_irq_byte;
+static volatile uint8_t tjc_rx_head;
+static volatile uint8_t tjc_rx_tail;
+static volatile bool tjc_rx_fault;
 static uint32_t time_last_counter;
 static uint64_t time_high_word;
 static bsp_qspi_context_t qspi_context = {&hqspi, 0U};
@@ -275,6 +287,11 @@ static uint32_t bsp_tick_ms(void)
     return HAL_GetTick();
 }
 
+uint32_t bsp_time_ms(void)
+{
+    return HAL_GetTick();
+}
+
 static const app_qspi_bus_t w25q32_bus = {
     &qspi_context, qspi_command, qspi_transmit, qspi_receive,
     bsp_delay_ms, bsp_tick_ms
@@ -363,6 +380,9 @@ static const bsp_axis_binding_t axis_binding[HEAD_COUNT] = {
 void bsp_bindings_init(void)
 {
     imu_interrupt_pending = false;
+    tjc_rx_head = 0U;
+    tjc_rx_tail = 0U;
+    tjc_rx_fault = false;
     time_last_counter = 0U;
     time_high_word = 0U;
     HAL_GPIO_WritePin(IMU_CS_GPIO_Port, IMU_CS_Pin, GPIO_PIN_SET);
@@ -537,6 +557,85 @@ app_status_t bsp_tjc_set_baudrate(uint32_t baudrate)
     }
     huart4.Init.BaudRate = baudrate;
     return status_from_hal(HAL_UART_Init(&huart4));
+}
+
+app_status_t bsp_tjc_rx_start(void)
+{
+    tjc_rx_head = 0U;
+    tjc_rx_tail = 0U;
+    tjc_rx_fault = false;
+    __HAL_UART_CLEAR_OREFLAG(&huart4);
+    return status_from_hal(HAL_UART_Receive_IT(&huart4, &tjc_rx_irq_byte, 1U));
+}
+
+size_t bsp_tjc_read(uint8_t *data, uint32_t *arrival_ms, size_t capacity)
+{
+    size_t length = 0U;
+    uint8_t tail;
+
+    if ((data == NULL) || (arrival_ms == NULL) || (capacity == 0U)) return 0U;
+    tail = tjc_rx_tail;
+    while ((length < capacity) && (tail != tjc_rx_head)) {
+        __DMB();
+        data[length] = tjc_rx_buffer[tail];
+        arrival_ms[length] = tjc_rx_arrival_ms[tail];
+        ++length;
+        tail = (uint8_t)((tail + 1U) & BSP_TJC_RX_BUFFER_MASK);
+    }
+    __DMB();
+    tjc_rx_tail = tail;
+    return length;
+}
+
+bool bsp_tjc_rx_faulted(void)
+{
+    uint32_t primask = __get_PRIMASK();
+    bool faulted;
+
+    __disable_irq();
+    faulted = tjc_rx_fault;
+    tjc_rx_fault = false;
+    if (primask == 0U) {
+        __enable_irq();
+    }
+    return faulted;
+}
+
+bool bsp_tjc_rx_fault_pending(void)
+{
+    return tjc_rx_fault;
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *uart)
+{
+    if ((uart != NULL) && (uart->Instance == UART4)) {
+        uint8_t head = tjc_rx_head;
+        uint8_t next = (uint8_t)((head + 1U) & BSP_TJC_RX_BUFFER_MASK);
+
+        if (next != tjc_rx_tail) {
+            tjc_rx_buffer[head] = tjc_rx_irq_byte;
+            tjc_rx_arrival_ms[head] = HAL_GetTick();
+            __DMB();
+            tjc_rx_head = next;
+        } else {
+            tjc_rx_fault = true;
+        }
+        if (HAL_UART_Receive_IT(&huart4, &tjc_rx_irq_byte, 1U) != HAL_OK) {
+            tjc_rx_fault = true;
+        }
+    }
+}
+
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *uart)
+{
+    if ((uart != NULL) && (uart->Instance == UART4)) {
+        tjc_rx_fault = true;
+        if (uart->RxState == HAL_UART_STATE_READY) {
+            if (HAL_UART_Receive_IT(&huart4, &tjc_rx_irq_byte, 1U) != HAL_OK) {
+                tjc_rx_fault = true;
+            }
+        }
+    }
 }
 
 void bsp_watchdog_refresh(void)

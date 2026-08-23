@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define APP_PPG_BATCH_CAPACITY 4U
+
 typedef enum {
     APP_OK = 0,
     APP_EINVAL,
@@ -24,6 +26,12 @@ typedef enum {
     HEAD_CHI = 2,
     HEAD_COUNT = 3
 } head_id_t;
+
+typedef enum {
+    APP_MOTOR_STOP = 0,
+    APP_MOTOR_FORWARD = 1,
+    APP_MOTOR_BACKWARD = 2
+} app_motor_action_t;
 
 enum {
     APP_SAMPLE_PRESSURE_VALID = (1U << 0),
@@ -47,6 +55,10 @@ enum {
     APP_FRAME_DEADLINE_MISS = (1U << 0),
     APP_FRAME_IMU_VALID     = (1U << 1),
     APP_FRAME_QUEUE_DROP    = (1U << 2)
+};
+
+enum {
+    APP_IMU_SAMPLE_VALID = (1U << 0)
 };
 
 typedef struct {
@@ -80,9 +92,17 @@ typedef struct {
 } imu_sample_t;
 
 typedef struct {
+    uint16_t red_raw;
+    uint16_t ir_raw;
+    uint32_t sequence;
+} app_ppg_fifo_sample_t;
+
+typedef struct {
     uint64_t timestamp_us;
     uint32_t sequence;
     head_sample_t head[HEAD_COUNT];
+    app_ppg_fifo_sample_t ppg_batch[HEAD_COUNT][APP_PPG_BATCH_CAPACITY];
+    uint8_t ppg_batch_count[HEAD_COUNT];
     imu_sample_t imu;
     int32_t theta_steps[HEAD_COUNT];
     uint32_t system_state;
