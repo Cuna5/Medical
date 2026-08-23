@@ -5,6 +5,14 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "app_crc.h"
+
+#define TJC_MOTOR_HEADER_0 0x55U
+#define TJC_MOTOR_HEADER_1 0xAAU
+#define TJC_MOTOR_VERSION  0x01U
+#define TJC_MOTOR_CRC_LENGTH 5U
+#define TJC_FRAME_END      0xFFU
+
 static bool sensor_specific_error(uint16_t quality_flags,
                                   uint16_t specific_error)
 {
@@ -171,6 +179,73 @@ app_status_t tjc_add_waveform(tjc_t *device, uint8_t component_id,
         return APP_EOVERFLOW;
     }
     return tjc_send_command(device, command, timeout_ms);
+}
+
+static bool motor_frame_valid(const uint8_t frame[TJC_MOTOR_FRAME_LENGTH])
+{
+    uint16_t received_crc = (uint16_t)frame[5] |
+                            ((uint16_t)frame[6] << 8);
+
+    return (frame[0] == TJC_MOTOR_HEADER_0) &&
+           (frame[1] == TJC_MOTOR_HEADER_1) &&
+           (frame[2] == TJC_MOTOR_VERSION) &&
+           (frame[3] < (uint8_t)HEAD_COUNT) &&
+           (frame[4] <= (uint8_t)TJC_MOTOR_BACKWARD) &&
+           (received_crc == app_crc16_ccitt_false(
+               frame, TJC_MOTOR_CRC_LENGTH)) &&
+           (frame[7] == TJC_FRAME_END) &&
+           (frame[8] == TJC_FRAME_END) &&
+           (frame[9] == TJC_FRAME_END);
+}
+
+static void retain_possible_motor_header(tjc_t *device)
+{
+    uint8_t index;
+
+    for (index = 1U; index < TJC_MOTOR_FRAME_LENGTH; ++index) {
+        if (device->motor_rx_frame[index] == TJC_MOTOR_HEADER_0) {
+            uint8_t remaining = (uint8_t)(TJC_MOTOR_FRAME_LENGTH - index);
+            (void)memmove(device->motor_rx_frame,
+                          &device->motor_rx_frame[index], remaining);
+            device->motor_rx_length = remaining;
+            return;
+        }
+    }
+    device->motor_rx_length = 0U;
+}
+
+bool tjc_feed_motor_rx_byte(tjc_t *device, uint8_t byte,
+                            tjc_motor_event_t *event)
+{
+    if ((device == NULL) || (event == NULL)) return false;
+
+    if (device->motor_rx_length == 0U) {
+        if (byte != TJC_MOTOR_HEADER_0) return false;
+        device->motor_rx_frame[0] = byte;
+        device->motor_rx_length = 1U;
+        return false;
+    }
+
+    device->motor_rx_frame[device->motor_rx_length] = byte;
+    ++device->motor_rx_length;
+    if (device->motor_rx_length < TJC_MOTOR_FRAME_LENGTH) return false;
+
+    if (motor_frame_valid(device->motor_rx_frame)) {
+        event->axis = (head_id_t)device->motor_rx_frame[3];
+        event->action = (tjc_motor_action_t)device->motor_rx_frame[4];
+        device->motor_rx_length = 0U;
+        return true;
+    }
+
+    retain_possible_motor_header(device);
+    return false;
+}
+
+void tjc_reset_motor_rx(tjc_t *device)
+{
+    if (device != NULL) {
+        device->motor_rx_length = 0U;
+    }
 }
 
 head_id_t tjc_select_ppg_head(const acquisition_frame_t *frame)

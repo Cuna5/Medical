@@ -11,6 +11,9 @@
 #define WHO_AM_I_VALUE     0x42U
 #define SOFT_RESET         0x01U
 #define IO_TIMEOUT_MS      2U
+#define WHO_AM_I_RETRIES   3U
+#define REGISTER_READY_MS  2U
+#define SENSOR_STARTUP_MS  50U
 
 static int16_t read_be_i16(const uint8_t *data)
 {
@@ -20,6 +23,7 @@ static int16_t read_be_i16(const uint8_t *data)
 app_status_t icm42605_init(icm42605_t *device, const app_spi_device_t *spi)
 {
     uint8_t who_am_i = 0U;
+    uint8_t attempt;
     app_status_t status;
 
     if ((device == NULL) || (spi == NULL) || (spi->read_regs == NULL) ||
@@ -30,9 +34,20 @@ app_status_t icm42605_init(icm42605_t *device, const app_spi_device_t *spi)
     device->spi = spi;
     device->init_status = APP_ENOTREADY;
 
-    status = spi->read_regs(REG_WHO_AM_I, &who_am_i, 1U, IO_TIMEOUT_MS);
-    if (status == APP_OK) {
-        device->who_am_i = who_am_i;
+    /* Allow supplies and the serial register interface to settle, then retry
+     * WHO_AM_I so one transient power-up read cannot disable the IMU forever. */
+    spi->delay_ms(REGISTER_READY_MS);
+    status = APP_ENOTREADY;
+    for (attempt = 0U; attempt < WHO_AM_I_RETRIES; ++attempt) {
+        status = spi->read_regs(REG_WHO_AM_I, &who_am_i, 1U,
+                                IO_TIMEOUT_MS);
+        if (status == APP_OK) {
+            device->who_am_i = who_am_i;
+            if (who_am_i == WHO_AM_I_VALUE) break;
+        }
+        if ((attempt + 1U) < WHO_AM_I_RETRIES) {
+            spi->delay_ms(REGISTER_READY_MS);
+        }
     }
     if ((status != APP_OK) || (who_am_i != WHO_AM_I_VALUE)) {
         device->init_status = (status == APP_OK) ? APP_EIO : status;
@@ -43,7 +58,7 @@ app_status_t icm42605_init(icm42605_t *device, const app_spi_device_t *spi)
         device->init_status = status;
         return status;
     }
-    spi->delay_ms(2U);
+    spi->delay_ms(REGISTER_READY_MS);
 
     /* ±2000 dps @ 100 Hz, ±16 g @ 100 Hz. */
     status = spi->write_reg(REG_GYRO_CONFIG0, 0x08U, IO_TIMEOUT_MS);
@@ -54,7 +69,8 @@ app_status_t icm42605_init(icm42605_t *device, const app_spi_device_t *spi)
         device->init_status = status;
         return status;
     }
-    spi->delay_ms(1U);
+    /* Low-noise gyro startup is much slower than a register transaction. */
+    spi->delay_ms(SENSOR_STARTUP_MS);
     device->initialized = true;
     device->init_status = APP_OK;
     return APP_OK;

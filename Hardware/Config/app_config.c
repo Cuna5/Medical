@@ -42,24 +42,35 @@ void app_config_load_safe_defaults(app_config_t *config)
         config->head[index].spo2_cal_c_q12 = APP_SPO2_DEFAULT_C_Q12;
 
         /*
-         * Function mode starts all three STEP outputs at 500 Hz with a
-         * 50 percent duty cycle.  Common-anode DM542 wiring makes STEP, DIR
-         * and ENA active low at the MCU-side control outputs.
+         * Manual jog uses 500 Hz with a 50 percent duty cycle.  The ENA
+         * polarity below assumes the designed inverting ULN/open-collector
+         * interface: MCU low releases ENA for motion and MCU high asserts the
+         * driver's offline input.  A direct GPIO-to-ENA connection has the
+         * opposite electrical behavior and is not supported by this default.
+         * The setup delays must be checked against the fitted driver.
          */
         config->axis[index].parameters_valid = true;
         config->axis[index].enable_active_low = true;
-        config->axis[index].direction_inverted = true;
+        /* Bench calibration: only the CUN axis is mechanically reversed. */
+        config->axis[index].direction_inverted = (index != HEAD_CUN);
         config->axis[index].step_high_us = APP_FUNCTION_PWM_HIGH_US;
         config->axis[index].step_period_us = APP_FUNCTION_PWM_PERIOD_US;
         config->axis[index].max_step_rate_hz = APP_FUNCTION_STEP_RATE_HZ;
+        config->axis[index].direction_setup_us =
+            APP_DM542_DIRECTION_SETUP_US;
+        config->axis[index].enable_setup_ms = APP_DM542_ENABLE_SETUP_MS;
     }
 
     /* Divider, VDDA and protection thresholds must come from board validation. */
     config->battery.parameters_valid = false;
 
-    /* Raw-domain starting thresholds; board tests must tune these values. */
-    config->imu_accel_artifact_threshold_raw = 4096U;
-    config->imu_gyro_artifact_threshold_raw = 2048U;
+    /*
+     * Raw-domain bench starting thresholds for ±16 g and ±2000 dps:
+     * 1024 counts is about 0.5 g of norm deviation and 512 counts is about
+     * 31 dps.  Finished hardware still requires motion/static data tuning.
+     */
+    config->imu_accel_artifact_threshold_raw = 1024U;
+    config->imu_gyro_artifact_threshold_raw = 512U;
     config->crc16 = config_crc(config);
 }
 
@@ -93,6 +104,10 @@ bool app_config_is_valid(const app_config_t *config)
              (axis->step_high_us == 0U) ||
              (axis->step_high_us >= axis->step_period_us) ||
              (axis->max_step_rate_hz == 0U) ||
+             (axis->direction_setup_us < 5U) ||
+             (axis->direction_setup_us > UINT32_C(1000000)) ||
+             (axis->enable_setup_ms == 0U) ||
+             (axis->enable_setup_ms > UINT32_C(10000)) ||
              (axis->max_step_rate_hz >
               (UINT32_C(1000000) / (axis->step_high_us + 1U))))) {
             return false;

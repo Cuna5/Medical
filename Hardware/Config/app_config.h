@@ -4,12 +4,25 @@
 #include "app_types.h"
 
 #define APP_CONFIG_MAGIC        UINT32_C(0x4D454431)
-#define APP_CONFIG_VERSION      UINT16_C(0x0102)
+#define APP_CONFIG_VERSION      UINT16_C(0x0103)
+/*
+ * Motor-only commissioning mode:
+ * 1 = enter IDLE immediately after boot, without waiting for sensor self-test.
+ * 0 = require the normal MS5837/MAX30100/IMU self-test before motor jogging.
+ *
+ * This does not bypass DM542 configuration/initialization or runtime safety faults.
+ */
+#define APP_MOTOR_COMMISSIONING_MODE 1U
+#if (APP_MOTOR_COMMISSIONING_MODE != 0U) && \
+    (APP_MOTOR_COMMISSIONING_MODE != 1U)
+#error "APP_MOTOR_COMMISSIONING_MODE must be 0 or 1"
+#endif
 #define APP_ACQUISITION_HZ      UINT32_C(200)
 #define APP_IMU_HZ              UINT32_C(100)
 #define APP_UART_DECIMATION     UINT32_C(10)
 #define APP_TJC_WAVEFORM_PERIOD_MS UINT32_C(20)
 #define APP_TJC_UPDATE_PERIOD_MS UINT32_C(200)
+#define APP_TJC_ARTIFACT_DISPLAY_MS UINT32_C(1000)
 #define APP_TJC_WRITE_TIMEOUT_MS UINT32_C(200)
 #define APP_TJC_BOOT_BAUD        UINT32_C(9600)
 #define APP_TJC_RUNTIME_BAUD     UINT32_C(115200)
@@ -19,6 +32,12 @@
 #define APP_TJC_SPO2_COMPONENT   "page0.x0"
 #define APP_TJC_PULSE_PRESSURE_COMPONENT "page0.n0"
 #define APP_TJC_ARTIFACT_COMPONENT "page0.t_art"
+#define APP_TJC_MOTOR_HEARTBEAT_MS UINT32_C(100)
+#define APP_TJC_MOTOR_LEASE_MS     UINT32_C(300)
+#define APP_TJC_MOTOR_MAX_JOG_MS   UINT32_C(10000)
+#define APP_DM542_DIRECTION_SETUP_US UINT32_C(10)
+#define APP_DM542_ENABLE_SETUP_MS    UINT32_C(200)
+#define APP_SAFETY_STARTUP_GRACE_MS  UINT32_C(5000)
 #define APP_SPO2_COEFFICIENT_Q   12
 #define APP_SPO2_DEFAULT_A_Q12   (-INT32_C(184566))
 #define APP_SPO2_DEFAULT_B_Q12   INT32_C(124330)
@@ -46,6 +65,8 @@ typedef struct {
     uint32_t step_high_us;
     uint32_t step_period_us;
     uint32_t max_step_rate_hz;
+    uint32_t direction_setup_us;
+    uint32_t enable_setup_ms;
 } app_axis_config_t;
 
 typedef struct {

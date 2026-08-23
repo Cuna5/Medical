@@ -704,7 +704,7 @@ static void test_imu_success_timeout_and_invalid_parameters(void)
     mock_now_us = UINT64_C(500000);
     assert(board_imu_test_begin(&test, &spi, 2U, 100U) == APP_OK);
     assert(test.report.state == BOARD_TEST_RUNNING);
-    assert(mock.write_calls == 4U && mock.delay_ms == 3U);
+    assert(mock.write_calls == 4U && mock.delay_ms == 54U);
     assert(board_imu_test_poll(&test) == APP_EBUSY);
     assert(test.report.samples_ok == 1U);
     assert(board_imu_test_poll(&test) == APP_EBUSY);
@@ -806,7 +806,39 @@ static app_axis_config_t make_axis_config(void)
     config.step_high_us = 2U;
     config.step_period_us = 1000U;
     config.max_step_rate_hz = 1000U;
+    config.direction_setup_us = 10U;
+    config.enable_setup_ms = 200U;
     return config;
+}
+
+static void test_dm542_requires_setup_sequence(void)
+{
+    app_axis_config_t config = make_axis_config();
+    dm542_axis_t axis;
+
+    (void)memset(&axis_mock, 0, sizeof(axis_mock));
+    assert(dm542_init(&axis, HEAD_CUN, &config) == APP_OK);
+    assert(!axis.output_enabled);
+    assert(dm542_start(&axis, true, 500U) == APP_ENOTREADY);
+    assert(axis_mock.start_pwm_calls == 0U);
+
+    assert(dm542_prepare_enable(&axis) == APP_OK);
+    assert(axis.output_enabled);
+    assert(!axis.direction_prepared);
+    assert(dm542_start(&axis, true, 500U) == APP_ENOTREADY);
+    assert(axis_mock.start_pwm_calls == 0U);
+
+    assert(dm542_prepare_direction(&axis, true) == APP_OK);
+    assert(axis.direction_prepared);
+    assert(dm542_start(&axis, false, 500U) == APP_ENOTREADY);
+    assert(axis_mock.start_pwm_calls == 0U);
+    assert(dm542_start(&axis, true, 500U) == APP_OK);
+    assert(axis.state == DM542_RUNNING);
+    assert(axis_mock.start_pwm_calls == 1U);
+
+    dm542_stop(&axis, false);
+    assert(axis.state == DM542_STOPPED);
+    assert(axis.output_enabled);
 }
 
 static void test_motor_interface_never_starts_pwm(void)
@@ -880,6 +912,7 @@ int main(void)
     test_pressure_success_timeout_and_invalid_parameters();
     test_ppg_success_timeout_invalid_and_shutdown();
     test_imu_success_timeout_and_invalid_parameters();
+    test_dm542_requires_setup_sequence();
     test_motor_interface_never_starts_pwm();
     puts("board function tests passed");
     return 0;

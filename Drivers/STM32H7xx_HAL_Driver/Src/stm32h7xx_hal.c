@@ -337,7 +337,7 @@ __weak void HAL_IncTick(void)
   */
 __weak uint32_t HAL_GetTick(void)
 {
-999999936  return uwTick;
+  return uwTick;
 }
 
 /**
@@ -1308,5 +1308,3 @@ void HAL_EXTI_D3_EventInputConfig(uint32_t EXTI_Line, uint32_t EXTI_LineCmd , ui
 /**
   * @}
   */
-
-
